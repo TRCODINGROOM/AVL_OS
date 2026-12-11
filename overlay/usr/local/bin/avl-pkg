@@ -1,0 +1,70 @@
+#!/bin/bash
+# AVL OS app installer helper (runs as root via sudo -n from the AVL Store).
+#   avl-pkg install <package> [sizeKB]     install an Ubuntu package
+#   avl-pkg deb <package>                  download + install a known vendor .deb (Chrome, VS Code, ...)
+#   avl-pkg debfile <file.deb>             install a .deb the user downloaded (~/Downloads)
+#   avl-pkg remove <package>               uninstall
+# State for the UI: /run/avl-pkg/<name>.state  ("RUN text" | "DONE" | "FAIL reason")
+set -u
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+D=/run/avl-pkg; LOG=/var/log/avl-pkg.log; mkdir -p "$D"; chmod 755 "$D"; touch "$LOG"; chmod 644 "$LOG"
+cmd="${1:-}"; arg="${2:-}"; sz="${3:-0}"
+okname() { [[ "$1" =~ ^[a-z0-9][a-z0-9+.-]{0,80}$ ]]; }
+declare -A DEBURL=(
+  [google-chrome-stable]="https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+  [discord]="https://discord.com/api/download?platform=linux&format=deb"
+  [code]="https://code.visualstudio.com/sha/download?build=stable&os=linux-deb-x64"
+  [zoom]="https://zoom.us/client/latest/zoom_amd64.deb"
+)
+if [ "$cmd" = "debfile" ]; then
+  f=$(readlink -f -- "$arg" 2>/dev/null || true)
+  case "$f" in /home/*/Downloads/*.deb|/var/tmp/avl-*.deb) ;; *) echo "bad file"; exit 2;; esac
+  [ -f "$f" ] || { echo "no file"; exit 2; }
+  name="file-$(basename "$f" | tr -c 'a-zA-Z0-9.\n' '_')"
+else
+  okname "$arg" || { echo "bad package name"; exit 2; }
+  name="$arg"
+fi
+ST="$D/$name.state"
+say() { echo "$1" >"$ST"; chmod 644 "$ST"; echo "[$(date +%T)] $name: $1" >>"$LOG"; }
+fail() { say "FAIL $1"; exit 1; }
+exec 9>/run/avl-pkg.lock; say "RUN Waiting for other installs…"; flock 9
+need_lists() { ls /var/lib/apt/lists/*Packages* >/dev/null 2>&1 || ls /var/lib/apt/lists/*_Packages* >/dev/null 2>&1; }
+update_lists() { say "RUN Getting the app list…"; apt-get update -o Acquire::Retries=2 -o Acquire::http::Timeout=20 >>"$LOG" 2>&1 || fail "No internet connection. Connect to Wi-Fi in Settings and try again."; }
+space_ok() { # live session keeps changes in RAM: refuse installs that would fill it
+  local avail; avail=$(df -k --output=avail / | tail -1 | tr -d ' ')
+  if [ "$sz" -gt 0 ] && [ $((sz*2)) -gt "$avail" ]; then fail "Not enough free space for this app (needs about $((sz/1024)) MB, $((avail/1024)) MB free). Install AVL OS to a disk, or free up RAM."; fi
+}
+case "$cmd" in
+  install)
+    space_ok
+    if ! need_lists; then update_lists; fi
+    say "RUN Downloading and installing…"
+    if ! apt-get install -y --no-install-recommends "$arg" >>"$LOG" 2>&1; then
+      update_lists; say "RUN Downloading and installing…"
+      apt-get install -y --no-install-recommends "$arg" >>"$LOG" 2>&1 || fail "Could not install. See /var/log/avl-pkg.log"
+    fi
+    say "DONE";;
+  deb)
+    u="${DEBURL[$arg]:-}"; [ -n "$u" ] || fail "Unknown vendor package"
+    space_ok
+    f="/var/tmp/avl-$arg.deb"; rm -f "$f"
+    say "RUN Downloading…"
+    for i in 1 2 3 4 5 6; do curl -fsSL --retry 3 -C - -o "$f" "$u" >>"$LOG" 2>&1 && break; sleep 2; done
+    dpkg-deb -I "$f" >/dev/null 2>&1 || { rm -f "$f"; fail "The download was incomplete. Check your internet and try again."; }
+    if ! need_lists; then update_lists; fi
+    say "RUN Installing…"
+    apt-get install -y "$f" >>"$LOG" 2>&1 || { update_lists; apt-get install -y "$f" >>"$LOG" 2>&1 || fail "Could not install. See /var/log/avl-pkg.log"; }
+    rm -f "$f"; say "DONE";;
+  debfile)
+    dpkg-deb -I "$f" >/dev/null 2>&1 || fail "This is not a valid .deb file (the download may be incomplete)."
+    if ! need_lists; then update_lists; fi
+    say "RUN Installing…"
+    apt-get install -y "$f" >>"$LOG" 2>&1 || { update_lists; apt-get install -y "$f" >>"$LOG" 2>&1 || fail "Could not install. See /var/log/avl-pkg.log"; }
+    say "DONE";;
+  remove)
+    say "RUN Removing…"
+    apt-get remove -y --autoremove "$arg" >>"$LOG" 2>&1 || fail "Could not remove."
+    say "DONE";;
+  *) echo "usage: avl-pkg install|deb|debfile|remove ..."; exit 2;;
+esac

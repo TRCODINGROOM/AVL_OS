@@ -18,7 +18,7 @@ apt-get install -y -qq --no-install-recommends network-manager wpasupplicant blu
   libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libxtst6 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libx11-xcb1 libxcomposite1 libxdamage1 libxrandr2 libpango-1.0-0 libcairo2 \
   libgl1-mesa-dri libglx-mesa0 libegl1 xdg-utils fonts-inter fonts-dejavu-core fonts-liberation fonts-noto-color-emoji sudo
 # installer tools (install AVL OS to a hard disk, dual boot with Windows)
-apt-get install -y -qq --no-install-recommends parted gdisk rsync dosfstools e2fsprogs grub2-common grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-signed shim-signed efibootmgr
+apt-get install -y -qq --no-install-recommends parted gdisk rsync dosfstools e2fsprogs grub2-common grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-signed shim-signed efibootmgr wmctrl xdotool xterm
 if [ "${WITH_FIRMWARE:-0}" = "1" ]; then
   # Keep the initrd small: firmware is loaded from the root filesystem after boot, so do not rebuild the initrd with it.
   mkdir -p /etc/initramfs-tools

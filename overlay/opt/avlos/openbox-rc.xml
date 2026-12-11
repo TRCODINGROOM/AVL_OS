@@ -1,3 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<openbox_config xmlns="http://openbox.org/3.4/rc"><applications><application class="*"><fullscreen>yes</fullscreen><decor>no</decor></application></applications>
-<keyboard></keyboard><mouse><context name="Root"></context></mouse></openbox_config>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+<theme><name>Clearlooks-3.4</name><titleLayout>LIMC</titleLayout><keepBorder>yes</keepBorder><animateIconify>yes</animateIconify><font place="ActiveWindow"><name>Inter</name><size>10</size><weight>Normal</weight></font><font place="InactiveWindow"><name>Inter</name><size>10</size><weight>Normal</weight></font></theme>
+<focus><focusNew>yes</focusNew><followMouse>no</followMouse><raiseOnFocus>no</raiseOnFocus></focus>
+<placement><policy>Smart</policy></placement>
+<margins><top>0</top><bottom>84</bottom><left>0</left><right>0</right></margins>
+<applications>
+ <application class="Electron" name="electron"><fullscreen>yes</fullscreen><decor>no</decor></application>
+ <application class="*"><focus>yes</focus></application>
+</applications>
+<keyboard>
+ <keybind key="A-Tab"><action name="NextWindow"><finalactions><action name="Focus"/><action name="Raise"/><action name="Unshade"/></finalactions></action></keybind>
+ <keybind key="A-S-Tab"><action name="PreviousWindow"><finalactions><action name="Focus"/><action name="Raise"/><action name="Unshade"/></finalactions></action></keybind>
+ <keybind key="A-F4"><action name="Close"/></keybind>
+ <keybind key="W-Up"><action name="ToggleMaximize"/></keybind>
+</keyboard>
+<mouse><context name="Root"></context></mouse>
+</openbox_config>

@@ -13,6 +13,8 @@ function run(cmd, args, opt = {}) {
     res({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: String(out || ''), err: String(errout || (err && err.killed ? 'timed out' : '')) })));
 }
 const splitNm = (line) => { const out = []; let cur = ''; for (let i = 0; i < line.length; i++) { const c = line[i]; if (c === '\\' && line[i + 1]) { cur += line[++i]; } else if (c === ':') { out.push(cur); cur = ''; } else cur += c; } out.push(cur); return out; };
+const PKGRE = /^[a-z0-9][a-z0-9+.-]{0,80}$/;
+function spawnRoot(args) { const { spawn } = require('child_process'); const c = spawn('sudo', ['-n', '/usr/local/bin/avl-pkg', ...args], { detached: true, stdio: 'ignore' }); c.on('error', () => {}); c.unref(); }
 const MAC = /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/i;
 
 const api = {
@@ -99,6 +101,81 @@ const api = {
     const stages = [...log.matchAll(/^STAGE (\d+)\|(.*)$/gm)]; const last = stages[stages.length - 1];
     return { stage: last ? +last[1] : 0, text: last ? last[2] : 'Starting…', done: st === 'DONE', fail: st.startsWith('FAIL') ? st.slice(5) : '', tail: log.split('\n').slice(-14).join('\n') };
   },
+  /* ---- AVL Store: install / remove / launch apps ---- */
+  async pkgInstalled(list) {
+    const names = (Array.isArray(list) ? list : []).filter((n) => PKGRE.test(String(n)));
+    if (!names.length) return { ok: true, list: [] };
+    const r = await run('dpkg-query', ['-W', '-f=${Package} ${db:Status-Abbrev}\n', ...names], { timeout: 15000 });
+    const got = []; for (const l of r.out.split('\n')) { const m = l.match(/^(\S+) ii/); if (m) got.push(m[1]); }
+    return { ok: true, list: got };
+  },
+  async pkgInstall(pkg, sz) { if (!PKGRE.test(String(pkg))) return { ok: false }; spawnRoot(['install', String(pkg), String(sz | 0)]); return { ok: true }; },
+  async pkgDeb(pkg) { if (!PKGRE.test(String(pkg))) return { ok: false }; spawnRoot(['deb', String(pkg)]); return { ok: true }; },
+  async pkgDebFile(file) { const f = path.resolve(String(file)); if (!/\.deb$/.test(f) || !f.startsWith(path.join(HOME, 'Downloads') + path.sep)) return { ok: false }; spawnRoot(['debfile', f]); return { ok: true, name: 'file-' + path.basename(f).replace(/[^a-zA-Z0-9.\n]/g, '_') }; },
+  async pkgRemove(pkg) { if (!PKGRE.test(String(pkg))) return { ok: false }; spawnRoot(['remove', String(pkg)]); return { ok: true }; },
+  async pkgState(name) { try { const t = fs.readFileSync('/run/avl-pkg/' + String(name).replace(/[^a-zA-Z0-9.+_-]/g, '') + '.state', 'utf8').trim(); return { state: t.split(' ')[0], text: t.slice(t.indexOf(' ') + 1) }; } catch (_) { return { state: '', text: '' }; } },
+  async appLaunch(pkg) {
+    if (!PKGRE.test(String(pkg))) return { ok: false, msg: 'bad name' };
+    const r = await run('dpkg', ['-L', pkg], { timeout: 8000 });
+    const files = r.out.split('\n').filter((f) => /^\/usr\/share\/applications\/[^/]+\.desktop$/.test(f));
+    let best = null;
+    for (const f of files) {
+      let t = ''; try { t = fs.readFileSync(f, 'utf8'); } catch (_) { continue; }
+      const sec = t.split(/\n\[/)[0]; const g = (k) => ((sec.match(new RegExp('^' + k + '=(.*)$', 'm')) || [])[1] || '').trim();
+      if (/^true$/i.test(g('NoDisplay')) || !g('Exec')) continue;
+      best = { file: f, name: g('Name'), exec: g('Exec'), term: /^true$/i.test(g('Terminal')) }; break;
+    }
+    if (!best) return { ok: false, msg: 'This app has no window to open.' };
+    let ex = best.exec.replace(/%%/g, '\u0001').replace(/%[a-zA-Z]/g, '').replace(/\u0001/g, '%').trim();
+    if (['code', 'discord', 'slack-desktop'].includes(pkg)) ex = ex.replace(/^(\S+)/, '$1 --no-sandbox');
+    if (['google-chrome-stable', 'code', 'discord'].includes(pkg)) ex = ex.replace(/^(\S+)/, '$1 --password-store=basic');
+    if (best.term) { if (!fs.existsSync('/usr/bin/xterm')) return { ok: false, msg: 'This is a terminal app and no terminal window is installed.' }; ex = 'xterm -fa Monospace -fs 11 -bg "#070b11" -fg "#d7e3ee" -e ' + ex; }
+    const { spawn } = require('child_process'); const env = { ...process.env, AVL_SOFT: '' }; delete env.ELECTRON_DISABLE_SECURITY_WARNINGS;
+    const c = spawn('bash', ['-c', 'exec ' + ex], { detached: true, stdio: 'ignore', env, cwd: HOME }); c.on('error', () => {}); c.unref();
+    return { ok: true, name: best.name };
+  },
+  /* ---- Windows apps (Wine) ---- */
+  async winSupport() { return { ok: true, wine: fs.existsSync('/usr/bin/wine') || fs.existsSync('/usr/bin/wine64') || fs.existsSync('/usr/lib/wine/wine64') }; },
+  async winRun(file) {
+    const f = path.resolve(String(file)); const dl = path.join(HOME, 'Downloads') + path.sep;
+    if (!/\.(exe|msi)$/i.test(f) || !f.startsWith(dl) || !fs.existsSync(f)) return { ok: false, msg: 'Only .exe or .msi files from Downloads can be run.' };
+    const bin = ['/usr/bin/wine', '/usr/bin/wine64'].find((p) => fs.existsSync(p)); if (!bin) return { ok: false, msg: 'Windows app support is not installed yet.' };
+    const { spawn } = require('child_process'); const env = { ...process.env, WINEDEBUG: '-all', WINEDLLOVERRIDES: 'mscoree,mshtml=d' }; delete env.ELECTRON_DISABLE_SECURITY_WARNINGS;
+    const args = /\.msi$/i.test(f) ? ['msiexec', '/i', f] : ['start', '/unix', f];
+    const c = spawn(bin, args, { detached: true, stdio: 'ignore', env, cwd: path.dirname(f) }); c.on('error', () => {}); c.unref(); return { ok: true };
+  },
+  async winApps() {
+    const base = path.join(HOME, '.local/share/applications/wine'); const out = [];
+    const walk = (d, depth) => { let ls = []; try { ls = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
+      for (const e of ls) { const p = path.join(d, e.name); if (e.isDirectory() && depth < 4) walk(p, depth + 1); else if (e.isFile() && e.name.endsWith('.desktop')) {
+        let t = ''; try { t = fs.readFileSync(p, 'utf8'); } catch (_) { continue; } const sec = t.split(/\n\[/)[0]; const g = (k) => ((sec.match(new RegExp('^' + k + '=(.*)$', 'm')) || [])[1] || '').trim();
+        if (/^true$/i.test(g('NoDisplay')) || !g('Exec') || !g('Name')) continue; if (/^(uninstall|readme|help|manual)\b/i.test(g('Name'))) continue; out.push({ name: g('Name'), file: p }); } } };
+    walk(base, 0); return { ok: true, list: out.slice(0, 200) };
+  },
+  async winOpen(file) {
+    const f = path.resolve(String(file)); const base = path.join(HOME, '.local/share/applications/wine') + path.sep; if (!f.startsWith(base) || !f.endsWith('.desktop')) return { ok: false, msg: 'bad file' };
+    let t = ''; try { t = fs.readFileSync(f, 'utf8'); } catch (_) { return { ok: false, msg: 'This app is gone.' }; }
+    const sec = t.split(/\n\[/)[0]; let ex = ((sec.match(/^Exec=(.*)$/m) || [])[1] || '').replace(/%%/g, '\u0001').replace(/%[a-zA-Z]/g, '').replace(/\u0001/g, '%').replace(/\\\\/g, '\\').trim();
+    if (!ex) return { ok: false, msg: 'This app cannot be opened.' };
+    const { spawn } = require('child_process'); const env = { ...process.env, WINEDEBUG: '-all' }; delete env.ELECTRON_DISABLE_SECURITY_WARNINGS;
+    const c = spawn('bash', ['-c', 'exec ' + ex], { detached: true, stdio: 'ignore', env, cwd: HOME }); c.on('error', () => {}); c.unref(); return { ok: true };
+  },
+  async winRemove(file) { const f = path.resolve(String(file)); const base = path.join(HOME, '.local/share/applications/wine') + path.sep; if (!f.startsWith(base) || !f.endsWith('.desktop')) return { ok: false }; try { fs.unlinkSync(f); } catch (_) {} return { ok: true }; },
+  async winList() {
+    const r = await run('wmctrl', ['-lpx'], { timeout: 4000 }); const list = [];
+    for (const l of r.out.split('\n')) {
+      const m = l.match(/^(0x[0-9a-f]+)\s+(-?\d+)\s+(\d+)\s+(\S+)\s+\S+\s+(.*)$/i); if (!m) continue;
+      if (m[2] === '-1' || m[3] === String(process.pid) || /^electron\./i.test(m[4]) || /^AVL OS Shell/.test(m[5])) continue;
+      list.push({ id: m[1], pid: +m[3], cls: m[4], title: m[5] });
+    }
+    const a = await run('xdotool', ['getactivewindow'], { timeout: 2000 }); const act = a.code === 0 ? '0x' + parseInt(a.out.trim(), 10).toString(16) : '';
+    return { ok: r.code === 0, list, active: act };
+  },
+  async winAct(id, act) {
+    if (!/^0x[0-9a-f]+$/i.test(String(id))) return { ok: false };
+    if (act === 'activate') await run('wmctrl', ['-ia', id]); else if (act === 'minimize') await run('xdotool', ['windowminimize', String(parseInt(id, 16))]); else if (act === 'close') await run('wmctrl', ['-ic', id]);
+    return { ok: true };
+  },
   async power(what) { if (what === 'off') run('sudo', ['-n', 'systemctl', 'poweroff']); else if (what === 'reboot') run('sudo', ['-n', 'systemctl', 'reboot']); else if (what === 'windows') { run('sudo', ['-n', '/usr/sbin/grub-reboot', 'Windows']).then(() => run('sudo', ['-n', 'systemctl', 'reboot'])); } return { ok: true }; },
   async list(dir) {
     try { const d = path.resolve(dir || HOME); const items = fs.readdirSync(d, { withFileTypes: true }).filter((e) => !e.name.startsWith('.')).map((e) => { let size = 0; try { if (!e.isDirectory()) size = fs.statSync(path.join(d, e.name)).size; } catch (_) {} return { name: e.name, dir: e.isDirectory(), size }; }).sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name)); return { ok: true, dir: d, items }; }
@@ -116,14 +193,31 @@ const api = {
 };
 for (const k of Object.keys(api)) ipcMain.handle('avl:' + k, (_e, ...a) => api[k](...a));
 
+const prepped = new WeakSet();
+function prep(ses) {
+  if (prepped.has(ses)) return; prepped.add(ses);
+  ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(true));
+  // Google refuses sign-in from embedded browsers; present a plain Firefox identity on its sign-in pages only.
+  const FF = 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0';
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*', 'https://*.gstatic.com/*', 'https://accounts.youtube.com/*'] }, (d, cb) => {
+    const h = d.requestHeaders; for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k]; h['User-Agent'] = FF; cb({ requestHeaders: h });
+  });
+  ses.on('will-download', (_e, item) => {
+    const dl = path.join(HOME, 'Downloads'); try { fs.mkdirSync(dl, { recursive: true }); } catch (_) {}
+    let name = path.basename(item.getFilename() || 'download'); let full = path.join(dl, name); let k = 1;
+    while (fs.existsSync(full)) { const e = path.extname(name); full = path.join(dl, path.basename(name, e) + ' (' + k++ + ')' + e); }
+    item.setSavePath(full);
+    item.once('done', (_ev, st) => { if (win) win.webContents.send('avl:download', path.basename(full), st, full); });
+  });
+}
 app.on('web-contents-created', (_e, c) => {
-  c.setWindowOpenHandler(({ url }) => { if (c.getType() === 'webview' && win) win.webContents.send('avl:newtab', url); else if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  if (c.getType() === 'webview') prep(c.session);
+  c.setWindowOpenHandler(({ url }) => { if (c.getType() === 'webview' && win) win.webContents.send('avl:popup', c.id, url); else if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 });
 app.whenReady().then(() => {
-  const ys = session.fromPartition('persist:yadu');
-  ys.setPermissionRequestHandler((_wc, _perm, cb) => cb(true));
-  ys.on('will-download', (_e, item) => { const dl = path.join(HOME, 'Downloads'); try { fs.mkdirSync(dl, { recursive: true }); } catch (_) {} item.setSavePath(path.join(dl, item.getFilename())); item.once('done', (_ev, st) => { if (win) win.webContents.send('avl:download', item.getFilename(), st); }); });
-  win = new BrowserWindow({ fullscreen: true, autoHideMenuBar: true, backgroundColor: '#070b11', webPreferences: { webviewTag: true, contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') } });
+  prep(session.fromPartition('persist:yadu'));
+  win = new BrowserWindow({ title: 'AVL OS Shell', fullscreen: true, autoHideMenuBar: true, backgroundColor: '#070b11', webPreferences: { webviewTag: true, contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') } });
+  win.on('page-title-updated', (e) => e.preventDefault());
   win.loadFile('index.html', { query: { desktop: '1' } });
 });
 app.on('window-all-closed', () => app.quit());

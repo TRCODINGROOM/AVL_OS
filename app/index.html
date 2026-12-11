@@ -232,6 +232,7 @@ input,textarea,select{border-radius:10px;background:var(--panel2);border-color:v
 <div id="bar"><div id="bl"></div><div id="bc"><button id="start" aria-label="Start menu"><svg class="lg"><use href="#logo"/></svg></button><button id="tsearch"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px;stroke:#fff"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search</button><div id="tasks"></div></div>
 <div id="tray"><div id="tq"><button id="tWifi"></button><button id="tBt"></button><button id="tVol"></button><button id="tBat" style="display:none"></button></div><div id="clock"><b>--:--</b><span></span></div></div></div>
 <div id="lock"><div class="brand"><svg class="lg"><use href="#logo"/></svg>AVL.OS</div><div id="lt"></div><div id="ld"></div><div id="lh"><svg class="i" viewBox="0 0 24 24" style="stroke:var(--mute)"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg><svg class="i" viewBox="0 0 24 24" style="stroke:var(--mute);width:16px"><path d="M6 15l6-6 6 6"/></svg>Click anywhere to unlock</div><div id="si"><div class="big">A</div><h2>avl</h2><div class="fld"><input id="sipw" type="password" autocomplete="off"><button class="go" id="sigo" aria-label="Sign in">→</button></div><div id="simsg"></div></div></div>
+<script src="store.js"></script>
 <script>
 'use strict';
 const $=s=>document.querySelector(s),el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e};
@@ -243,7 +244,7 @@ const sget=(k,d)=>{try{const v=store&&store.getItem(k);return v==null?d:JSON.par
 const sset=(k,v)=>{try{store&&store.setItem(k,JSON.stringify(v))}catch(e){}};
 const P={notes:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/>',terminal:'<path d="M4 6l6 6-6 6M12 18h8"/>',settings:'<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',files:'<path d="M3 7h6l2 2h10v10H3z"/>',yadu:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',store:'<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 016 0v2"/>',
 wifi:'<path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19.2" r=".6"/>',bt:'<path d="M7 7l10 10-5 4V3l5 4L7 17"/>',vol:'<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 010 6"/>',bat:'<rect x="3" y="8" width="15" height="9" rx="2"/><path d="M21 11v3"/>',power:'<path d="M12 3v9M6.3 6.3a8 8 0 1011.4 0"/>',back:'<path d="M15 5l-7 7 7 7"/>',fwd:'<path d="M9 5l7 7-7 7"/>',reload:'<path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/>',stop:'<path d="M6 6l12 12M18 6L6 18"/>',plus:'<path d="M12 5v14M5 12h14"/>',up:'<path d="M12 19V5M6 11l6-6 6 6"/>'};
-const ico=(k,cls)=>'<svg class="i" viewBox="0 0 24 24"'+(cls?' style="'+cls+'"':'')+'>'+P[k]+'</svg>';
+const ico=(k,cls)=>P[k]?'<svg class="i" viewBox="0 0 24 24"'+(cls?' style="'+cls+'"':'')+'>'+P[k]+'</svg>':(window.appIco?window.appIco(k):'');
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 let TZ='',OFF=null;try{TZ=localStorage.getItem('avl.tz')||''}catch(e){}
 function ld(){const n=new Date();try{if(TZ){const d=new Date(n.toLocaleString('en-US',{timeZone:TZ}));d.setMilliseconds(n.getMilliseconds());return d}if(OFF!=null){const u=new Date(n.getTime()+OFF*60000);return new Date(u.getUTCFullYear(),u.getUTCMonth(),u.getUTCDate(),u.getUTCHours(),u.getUTCMinutes(),u.getUTCSeconds(),n.getMilliseconds())}}catch(e){}return n}
@@ -257,7 +258,7 @@ tick();setInterval(tick,5000);if(!TZ){autoTZ();addEventListener('online',()=>{if
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',3500)}
 const wins={};let z=10,n=0;
 function openApp(id,arg){
-  const a=APPS[id];if(!a)return null;
+  const a=APPS[id];if(!a)return null;if(a.native){if(window.launchNative)window.launchNative(a.app);return null}
   if(wins[id]){const w=wins[id];w.el.style.display='flex';focus(id);if(arg&&w.nav)w.nav(arg);return w}
   const w=el('div','win'),wh=el('div','wh','<span class="wt">'+ico(id)+a.t+'</span><span class="wc"><button title="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button><button title="Maximize"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></button><button title="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button></span>'),wb=el('div','wb');
   const W=Math.min(a.w||620,innerWidth-16),H=Math.min(a.h||430,innerHeight-70);
@@ -382,7 +383,7 @@ files:{t:'Files',w:700,h:460,f(b){let dir=null,sel=null,pv='Select a file to pre
  go(null)}},
 yadu:{t:'Yadu',w:960,h:600,f(b,rec,arg){const tabs=[];let cur=-1;const HOME='https://www.google.com';
  const strip=el('div','tabs'),tool=el('div','tool'),view=el('div','view');b.style.overflow='hidden';b.append(strip,tool,view);
- const bk=el('button','',ico('back')),fw=el('button','',ico('fwd')),rl=el('button','',ico('reload')),om=el('input');om.placeholder='Search Google or enter a web address';om.spellcheck=false;tool.append(bk,fw,rl,om);
+ const bk=el('button','',ico('back')),fw=el('button','',ico('fwd')),rl=el('button','',ico('reload')),om=el('input');om.placeholder='Search Google or enter a web address';om.spellcheck=false;tool.append(bk,fw,rl,om);const ia=el('button','',ico('appinst'));ia.title='Install this site as an app';ia.onclick=()=>window.installSite&&window.installSite(tabs[cur]);tool.append(ia);
  const norm=v=>{v=v.trim();if(!v)return HOME;if(/^[a-z][a-z0-9+.-]*:\/\//i.test(v))return v;if(/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/.*)?$/i.test(v))return 'http://'+v;if(/^[^\s]+\.[a-z]{2,}(:\d+)?([/?#].*)?$/i.test(v))return 'https://'+v;return 'https://www.google.com/search?q='+encodeURIComponent(v)};
  function paintTabs(){strip.innerHTML='';tabs.forEach((t,i)=>{const d=el('div','tab'+(i===cur?' act':''),'<span>'+esc(t.title||'New tab')+'</span><b>✕</b>');d.onclick=e=>{if(e.target.tagName==='B')closeTab(i);else show(i)};strip.append(d)});
   const p=el('button','',ico('plus'));p.style.cssText='width:28px;height:28px;border-radius:8px;display:grid;place-items:center;align-self:center';p.onclick=()=>newTab(HOME);strip.append(p);rl.innerHTML=ico(tabs[cur]&&tabs[cur].loading?'stop':'reload')}
@@ -400,24 +401,7 @@ yadu:{t:'Yadu',w:960,h:600,f(b,rec,arg){const tabs=[];let cur=-1;const HOME='htt
  bk.onclick=()=>{const t=tabs[cur];if(NATIVE&&t&&t.wv.canGoBack())t.wv.goBack()};fw.onclick=()=>{const t=tabs[cur];if(NATIVE&&t&&t.wv.canGoForward())t.wv.goForward()};
  rl.onclick=()=>{const t=tabs[cur];if(!t)return;if(NATIVE){t.loading?t.wv.stop():t.wv.reload()}else t.wv.src=t.url};
  rec.nav=u=>newTab(u);rec.close=()=>{tabs.length=0};newTab(arg||HOME);
- if(NATIVE)window.avl.on('newtab',u=>{if(wins.yadu)newTab(u);else openApp('yadu',u)})}},
-store:{t:'AVL Store',w:600,h:520,f(b){let cat='All',q='';const s=el('input');s.placeholder='Search apps...';s.style.margin='12px 16px';const cats=['All',...new Set(STORE.map(x=>x.c))],cb=el('div','cat'),ls=el('div');
- const draw=()=>{cb.innerHTML='';cats.forEach(c=>{const x=el('button',c===cat?'on':'',c);x.onclick=()=>{cat=c;draw()};cb.append(x)});ls.innerHTML='';const ins=sget('avl.apps',{});
-  STORE.filter(a=>(cat==='All'||a.c===cat)&&a.n.toLowerCase().includes(q)).forEach(a=>{const r=el('div','app','<div class="tile" style="color:'+a.col+';font-size:18px">'+a.n[0]+'</div><div><b>'+a.n+'</b><div class="mute sm">'+a.d+'</div><div class="mute sm">★ '+a.r+' · '+a.c+'</div></div>');
-   const g=el('button','pill',ins[a.id]?'Open':'Get');g.onclick=()=>{const m=sget('avl.apps',{});if(m[a.id]){openApp('yadu',a.u)}else{m[a.id]=1;sset('avl.apps',m);sync();toast(a.n+' added to your desktop')}draw()};r.append(g);ls.append(r)})};
- s.oninput=()=>{q=s.value.toLowerCase();draw()};b.append(s,cb,ls);draw()}}};
-const STORE=[
-{id:'yt',n:'YouTube',d:'Watch videos, music and live streams',c:'Entertainment',r:4.9,col:'#ef4444',u:'https://www.youtube.com'},
-{id:'wa',n:'WhatsApp',d:'Fast, secure messaging and calls',c:'Social',r:4.7,col:'#22c55e',u:'https://web.whatsapp.com'},
-{id:'gv',n:'Google Voice',d:'Smart voice calling and texting',c:'Communication',r:4.3,col:'#3b82f6',u:'https://voice.google.com'},
-{id:'ig',n:'Instagram',d:'Share photos and stories',c:'Social',r:4.6,col:'#ec4899',u:'https://www.instagram.com'},
-{id:'sp',n:'Spotify',d:'Stream music and podcasts',c:'Music',r:4.8,col:'#22c55e',u:'https://open.spotify.com'},
-{id:'gm',n:'Gmail',d:'Email from Google',c:'Communication',r:4.6,col:'#ef4444',u:'https://mail.google.com'},
-{id:'mp',n:'Google Maps',d:'Find places and directions',c:'Navigation',r:4.8,col:'#f59e0b',u:'https://www.google.com/maps'},
-{id:'cl',n:'Claude',d:'Chat with an AI assistant',c:'AI',r:4.9,col:'#22d3ee',u:'https://claude.ai'},
-{id:'wk',n:'Wikipedia',d:'The free encyclopedia',c:'Productivity',r:4.7,col:'#e8f4f8',u:'https://en.wikipedia.org'},
-{id:'dc',n:'Google Docs',d:'Write and share documents',c:'Productivity',r:4.5,col:'#3b82f6',u:'https://docs.google.com'},
-{id:'am',n:'Amazon',d:'Shop for almost anything',c:'Shopping',r:4.5,col:'#f59e0b',u:'https://www.amazon.com'}];
+ }}};
 const NAMES={notes:'Notes',terminal:'Terminal',settings:'Settings',files:'Files',yadu:'Yadu',store:'AVL Store'};
 /* ===== AVL apps: Document, Slideshow, Sheets, Calculator, Paint, Clock, Calendar, Task Manager, Media, Photos ===== */
 Object.assign(P,{
@@ -741,10 +725,11 @@ async function buildMenu(){menu.innerHTML='';let all=false;
  const pw=el('button','pw',ico('power'));pw.title='Power';const pm=el('div');pm.id='pm';
  [['Lock',()=>showLock()],['Sign out',()=>showLock()],['Restart',()=>NATIVE?call('power','reboot'):toast('Power only works inside AVL OS')],['Shut down',()=>NATIVE?call('power','off'):toast('Power only works inside AVL OS')]].forEach(([l,f])=>{const x=el('button','',l);x.onclick=()=>{pm.style.display='none';menu.style.display='none';f()};pm.append(x)});
  call('bootInfo').then(bi=>{if(bi&&bi.hasWindows){const x=el('button','','Restart into Windows');x.onclick=()=>{pm.style.display='none';menu.style.display='none';call('power','windows')};pm.append(x)}});pw.onclick=e=>{e.stopPropagation();pm.style.display=pm.style.display==='block'?'none':'block'};foot.append(pw,pm);menu.append(se,body,foot);
- const app=(id)=>{const b=el('button','sm-app','<span class="tile">'+ico(id)+'</span><span>'+NAMES[id]+'</span>');b.onclick=()=>{menu.style.display='none';openApp(id)};return b};
+ const app=(id)=>{const b=el('button','sm-app','<span class="tile">'+ico(id)+'</span><span>'+esc(NAMES[id])+'</span>');b.onclick=()=>{menu.style.display='none';openApp(id)};b.oncontextmenu=e=>window.appMenu(e,id);return b};
  const render=async()=>{body.innerHTML='';const q=se.value.trim().toLowerCase();
   if(q){const hits=Object.keys(NAMES).filter(id=>NAMES[id].toLowerCase().includes(q));body.append(el('div','sm-h','<span>Best match</span>'));
-   hits.forEach(id=>{const b=el('button','sm-li',ico(id)+'<span>'+NAMES[id]+'<small>App</small></span>');b.onclick=()=>{menu.style.display='none';openApp(id)};body.append(b)});
+   hits.forEach(id=>{const b=el('button','sm-li',ico(id)+'<span>'+esc(NAMES[id])+'<small>App</small></span>');b.onclick=()=>{menu.style.display='none';openApp(id)};b.oncontextmenu=e=>window.appMenu(e,id);body.append(b)});
+   const sg=el('button','sm-li',ico('store')+'<span>Find "'+esc(se.value.trim())+'" in the AVL Store<small>Apps</small></span>');sg.onclick=()=>{menu.style.display='none';openApp('store',se.value.trim())};body.append(sg);
    const w=el('button','sm-li',ico('yadu')+'<span>Search the web for "'+esc(se.value.trim())+'"<small>Yadu</small></span>');w.onclick=()=>{menu.style.display='none';openApp('yadu','https://duckduckgo.com/?q='+encodeURIComponent(se.value.trim()))};body.append(w);return}
   if(all){const h=el('div','sm-h','<span>All apps</span>');const bk=el('button','','‹ Back');bk.onclick=()=>{all=false;render()};h.append(bk);body.append(h);const g=el('div','sm-grid');Object.keys(NAMES).sort((a,b)=>NAMES[a].localeCompare(NAMES[b])).forEach(id=>g.append(app(id)));body.append(g);return}
   const h=el('div','sm-h','<span>Favorites</span>');const ab=el('button','','All ›');ab.onclick=()=>{all=true;render()};h.append(ab);body.append(h);
@@ -778,13 +763,12 @@ $('#clock').onclick=e=>{e.stopPropagation();if(cf.style.display==='block'){cf.st
   const g=el('div','cg');'SMTWTFS'.split('').forEach(c=>g.append(el('span','dn',c)));
   for(let i=0;i<42;i++){const d=i-first+1;let txt,cls='';if(d<1){txt=prev+d;cls='dn'}else if(d>days){txt=d-days;cls='dn'}else{txt=d;if(d===t.getDate()&&m===t.getMonth()&&y===t.getFullYear())cls='td'}g.append(el('span',cls,txt))}cf.append(g)};draw();cf.style.display='block'};
 
-function sync(){$('#desk').innerHTML='';DESK.filter(id=>NAMES[id]).forEach(id=>{const b=el('button','ic','<div class="tile">'+ico(id)+'</div>'+NAMES[id]);b.onclick=()=>openApp(id);$('#desk').append(b)});
- const m=sget('avl.apps',{});STORE.filter(a=>m[a.id]).forEach(a=>{const b=el('button','ic','<div class="tile" style="color:'+a.col+';font-size:20px">'+a.n[0]+'</div>'+a.n);b.onclick=()=>openApp('yadu',a.u);$('#desk').append(b)})}
+function sync(){}
 sync();
 async function tray(){let ns=null,bs=null,vol=null,inf=null;if(NATIVE){[ns,bs,vol,inf]=await Promise.all([call('netStatus'),call('btStatus'),call('volGet'),call('info')])}
  const wifiOn=!NATIVE||(ns&&(ns.devs||[]).some(d=>d.state==='connected'));$('#tWifi').className=wifiOn?'':'off';$('#tWifi').innerHTML=ico('wifi');$('#tWifi').title=NATIVE?((inf&&inf.ips.join(', '))||'Not connected'):'';
  $('#tBt').className=!NATIVE||(bs&&bs.powered)?'':'off';$('#tBt').innerHTML=ico('bt');$('#tVol').className=vol&&vol.muted?'off':'';$('#tVol').innerHTML=ico('vol');
  const bt=$('#tBat');if(inf&&inf.battery!=null){bt.style.display='flex';bt.innerHTML=ico('bat')+'<span>'+inf.battery+'%</span>'}else bt.style.display='none'}
 ['tWifi','tBt','tVol','tBat'].forEach(i=>$('#'+i).onclick=()=>openApp('settings'));tray();setInterval(tray,15000);
-if(NATIVE)window.avl.on('download',(f,st)=>toast(st==='completed'?'Downloaded '+f+' to Downloads':'Download failed: '+f));
-</script></body></html>
+</script>
+<script src="appstore.js"></script></body></html>

@@ -28,7 +28,7 @@ mkdir -p "$WORK/el" && (cd "$WORK/el" && npm init -y >/dev/null && npm install e
 mkdir -p "$RFS/opt/avlos/app" "$RFS/opt/avlos/electron"
 cp -r "$WORK/el/node_modules/electron/dist/." "$RFS/opt/avlos/electron/"
 rm -f "$RFS/opt/avlos/electron/LICENSES.chromium.html"; find "$RFS/opt/avlos/electron/locales" -type f ! -name 'en-US.pak' -delete
-for f in index.html main.js preload.js package.json; do cp "$ROOT/app/$f" "$RFS/opt/avlos/app/$f"; done
+for f in index.html main.js preload.js package.json store.js appstore.js; do cp "$ROOT/app/$f" "$RFS/opt/avlos/app/$f"; done
 cp -a "$ROOT/overlay/." "$RFS/"
 # overlay files must be owned by root (sudo refuses /etc/sudoers.d otherwise)
 chown 0:0 "$RFS"; (cd "$ROOT/overlay" && find . -mindepth 1 -print0 | xargs -0 -I{} chown -h 0:0 "$RFS/{}"); chmod 440 "$RFS/etc/sudoers.d/avlos"; chmod 755 "$RFS/etc/sudoers.d"
