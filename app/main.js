@@ -127,7 +127,7 @@ const api = {
     }
     if (!best) return { ok: false, msg: 'This app has no window to open.' };
     let ex = best.exec.replace(/%%/g, '\u0001').replace(/%[a-zA-Z]/g, '').replace(/\u0001/g, '%').trim();
-    if (['code', 'discord', 'slack-desktop'].includes(pkg)) ex = ex.replace(/^(\S+)/, '$1 --no-sandbox');
+    if (['code', 'discord', 'slack-desktop', 'google-chrome-stable'].includes(pkg)) ex = ex.replace(/^(\S+)/, '$1 --no-sandbox');
     if (['google-chrome-stable', 'code', 'discord'].includes(pkg)) ex = ex.replace(/^(\S+)/, '$1 --password-store=basic');
     if (best.term) { if (!fs.existsSync('/usr/bin/xterm')) return { ok: false, msg: 'This is a terminal app and no terminal window is installed.' }; ex = 'xterm -fa Monospace -fs 11 -bg "#070b11" -fg "#d7e3ee" -e ' + ex; }
     const { spawn } = require('child_process'); const env = { ...process.env, AVL_SOFT: '' }; delete env.ELECTRON_DISABLE_SECURITY_WARNINGS;
@@ -161,6 +161,23 @@ const api = {
     const c = spawn('bash', ['-c', 'exec ' + ex], { detached: true, stdio: 'ignore', env, cwd: HOME }); c.on('error', () => {}); c.unref(); return { ok: true };
   },
   async winRemove(file) { const f = path.resolve(String(file)); const base = path.join(HOME, '.local/share/applications/wine') + path.sep; if (!f.startsWith(base) || !f.endsWith('.desktop')) return { ok: false }; try { fs.unlinkSync(f); } catch (_) {} return { ok: true }; },
+  /* ---- open files / Chrome app windows ---- */
+  async fileOpen(file) {
+    const f = path.resolve(String(file)); if (!f.startsWith(HOME + path.sep) || !fs.existsSync(f)) return { ok: false, msg: 'This file is not available.' };
+    const { spawn } = require('child_process'); const env = { ...process.env }; delete env.ELECTRON_DISABLE_SECURITY_WARNINGS;
+    let cmd, args;
+    if (/\.appimage$/i.test(f)) { try { fs.chmodSync(f, 0o755); } catch (_) {} env.APPIMAGE_EXTRACT_AND_RUN = '1'; env.APPIMAGE_SILENT_INSTALL = '1'; cmd = f; args = ['--no-sandbox']; }
+    else if (/\.sh$/i.test(f)) { cmd = 'xterm'; args = ['-fa', 'Monospace', '-fs', '11', '-e', 'bash', f]; }
+    else { cmd = 'xdg-open'; args = [f]; }
+    const c = spawn(cmd, args, { detached: true, stdio: 'ignore', env, cwd: path.dirname(f) }); let failed = false; c.on('error', () => { failed = true; }); c.unref();
+    await new Promise((r) => setTimeout(r, 400)); return failed ? { ok: false, msg: 'No app on AVL OS can open this kind of file yet.' } : { ok: true };
+  },
+  async chromeApp(url) {
+    let u; try { u = new URL(String(url)); } catch (_) { return { ok: false }; } if (u.protocol !== 'https:') return { ok: false };
+    const bin = ['/usr/bin/google-chrome-stable', '/usr/bin/google-chrome'].find((p) => fs.existsSync(p)); if (!bin) return { ok: false, msg: 'nochrome' };
+    const { spawn } = require('child_process'); const env = { ...process.env }; delete env.ELECTRON_DISABLE_SECURITY_WARNINGS;
+    const c = spawn(bin, ['--app=' + u.href, '--no-sandbox', '--password-store=basic', '--no-first-run', '--no-default-browser-check'], { detached: true, stdio: 'ignore', env, cwd: HOME }); c.on('error', () => {}); c.unref(); return { ok: true };
+  },
   async winList() {
     const r = await run('wmctrl', ['-lpx'], { timeout: 4000 }); const list = [];
     for (const l of r.out.split('\n')) {

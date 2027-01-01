@@ -26,7 +26,9 @@ window.appIco = (k) => { const e = APPS[k]; return e && e.app ? appIcon(e.app) :
 /* ---- registering installed apps as real AVL apps ---- */
 function regApp(a) {
   const k = KEY(a); NAMES[k] = a.n;
-  APPS[k] = a.k === 'web' ? { t: a.n, w: 1080, h: 700, app: a, f: webAppBody } : { t: a.n, native: true, app: a };
+  const goog = a.k === 'web' && NATIVE && /(^|\.)(google\.com|gmail\.com|youtube\.com)$/.test(host(a.u));
+  if (goog) APPS['ww:' + a.id] = { t: a.n, w: 1080, h: 700, app: a, f: webAppBody };
+  APPS[k] = (a.k === 'web' && !goog) ? { t: a.n, w: 1080, h: 700, app: a, f: webAppBody } : { t: a.n, native: true, app: a };
   return k;
 }
 function unreg(a) { const k = KEY(a); delete NAMES[k]; delete APPS[k]; pins = pins.filter(x => x !== k); if (PB[k]) { PB[k].remove(); delete PB[k]; } }
@@ -75,6 +77,8 @@ if (NATIVE) window.avl.on('popup', (id, url) => { for (const k in wins) if (wins
 
 /* ---- Linux apps ---- */
 async function launchNative(app) {
+  if (app.k === 'web') { const r = await call('chromeApp', app.u); if (r && r.ok) { toast('Opening ' + app.n + '…'); return null; }
+    notify({ t: app.n + ' needs Chrome to sign in', d: 'Google does not allow sign-in inside other apps. Install Google Chrome once and ' + app.n + ' will open in it.', ms: 20000, btns: [['Get Chrome', () => getApp(byId['d-google-chrome'] || { p: 'google-chrome-stable', id: 'x', n: 'Chrome' })], ['Open anyway', () => openApp('ww:' + app.id)]] }); return null; }
   if (app.k === 'win') { const r = await call('winOpen', app.f); if (!r || !r.ok) notify({ t: app.n, d: (r && r.msg) || 'This app could not be opened.' }); else toast('Opening ' + app.n + '…'); return null; }
   if (!NATIVE) { toast('Linux apps only run inside AVL OS.'); return null; }
   if (!pkgOK.has(app.p)) { toast(app.n + ' is not installed.'); return null; }
@@ -109,6 +113,7 @@ function poll(a, what) {
 }
 async function getApp(a) {
   if (isIn(a) || busy[a.id]) return;
+  if (a.p === 'google-chrome-stable') { if (!NATIVE) { toast('Chrome can only be installed inside AVL OS.'); return; } openApp('yadu', 'https://www.google.com/chrome/'); notify({ t: 'Get Chrome from the Chrome website', d: 'Click “Download Chrome”, then press Install on the download notification.', ms: 15000 }); return; }
   if (a.k === 'web') { webIn[a.id] = 1; saveApps(); syncApps(); redraw(); notify({ t: a.n + ' added', d: 'It opens in its own window, like a normal app.', btns: [['Open', () => openApp(KEY(a))]] }); return; }
   if (!NATIVE) { toast('Linux apps can only be installed inside AVL OS.'); return; }
   busy[a.id] = { text: 'Starting…' }; redraw();
@@ -244,6 +249,59 @@ const st = document.createElement('style'); st.textContent = `
 #actx{position:fixed;z-index:9500;display:none;min-width:190px;background:#101a24;border:1px solid var(--line);border-radius:10px;padding:5px;box-shadow:0 10px 30px #000a}
 #actx button{display:block;width:100%;text-align:left;padding:8px 12px;border-radius:7px}#actx button:hover{background:var(--panel2)}
 `; document.head.append(st);
+
+/* ---- Files: open pictures, videos, documents, apps ---- */
+const EXT = e => (e.match(/\.([^.\/]+)$/) || [, ''])[1].toLowerCase();
+const KINDOF = n => { const e = EXT(n); if (/^(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/.test(e)) return 'img'; if (/^(mp4|webm|mkv|mov|avi|ogv|m4v)$/.test(e)) return 'video'; if (/^(mp3|wav|ogg|flac|m4a|opus|aac)$/.test(e)) return 'audio'; if (e === 'pdf') return 'pdf';
+  if (/^(txt|md|json|csv|log|js|ts|py|c|h|cpp|java|css|xml|yml|yaml|ini|conf|cfg|sh|html?)$/.test(e)) return 'text'; if (e === 'deb') return 'deb'; if (/^(exe|msi)$/.test(e)) return 'win'; if (e === 'appimage') return 'appimage'; return 'other'; };
+const furl = p => 'file://' + encodeURI(p).replace(/[?#]/g, c => encodeURIComponent(c));
+const vk = {}; 
+function viewerBody(file, kind) { return function (b) {
+  b.style.cssText += ';background:#05080d;display:flex;flex-direction:column;overflow:hidden';
+  const u = furl(file), tb = el('div', 'tool', '<span class="mute" style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">' + esc(file) + '</span>'), v = el('div'); v.style.cssText = 'flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;position:relative'; b.append(tb, v);
+  if (kind === 'img') { const i = document.createElement('img'); i.src = u; i.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain'; let z = 1; const fit = el('button', 'pill', 'Fit'), full = el('button', 'pill', '100%'); tb.append(fit, full);
+    fit.onclick = () => { z = 1; i.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain'; }; full.onclick = () => { i.style.cssText = 'max-width:none;max-height:none'; v.style.alignItems = 'flex-start'; v.style.justifyContent = 'flex-start'; };
+    i.onerror = () => { v.innerHTML = '<div class="mute">This picture could not be shown.</div>'; }; v.append(i); }
+  else if (kind === 'video' || kind === 'audio') { const m = document.createElement(kind); m.src = u; m.controls = true; m.autoplay = true; m.style.cssText = 'max-width:100%;max-height:100%;width:' + (kind === 'video' ? '100%' : '80%'); m.onerror = () => { v.innerHTML = '<div class="mute">AVL OS cannot play this file format yet.</div>'; }; v.append(m); }
+  else if (kind === 'pdf') { const w = document.createElement('webview'); w.setAttribute('plugins', ''); w.src = u; w.style.cssText = 'position:absolute;inset:0'; v.append(w); }
+  else { const t = document.createElement('textarea'); t.readOnly = true; t.spellcheck = false; t.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;background:#070b11;color:#d7e3ee;border:0;padding:14px;font:12px/1.5 Monospace;resize:none;outline:0'; v.style.display = 'block'; v.append(t);
+    call('readFile', file).then(r => { t.value = r && r.ok ? r.text : 'This file is too large or cannot be read.'; }); }
+}; }
+window.openFile = async function (file, name) {
+  name = name || file.split('/').pop(); const kind = KINDOF(name);
+  if (!NATIVE) { toast('Open files inside AVL OS.'); return; }
+  if (kind === 'deb') return window.installDebFile(file, name);
+  if (kind === 'win') return window.runWindows(file, name);
+  if (/\.html?$/i.test(name)) { openApp('yadu', furl(file)); return; }
+  if (['img', 'video', 'audio', 'pdf', 'text'].includes(kind)) {
+    const k = 'v:' + file; if (!APPS[k]) { APPS[k] = { t: name, w: kind === 'text' ? 720 : 860, h: 560, app: { n: name, k: 'view', col: '#a78bfa' }, f: viewerBody(file, kind) }; NAMES[k] = name; }
+    openApp(k); return;
+  }
+  const r = await call('fileOpen', file); if (!r || !r.ok) notify({ t: 'Could not open ' + name, d: (r && r.msg) || '', ms: 9000 }); else toast('Opening ' + name + '…');
+};
+P.fimg = '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/>';
+P.fapp = '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9l6 3-6 3z"/>';
+APPS.files = { t: 'Files', w: 760, h: 500, f(b) {
+  let dir = null, sel = null, home = null; const root = el('div'); root.style.cssText = 'display:flex;flex:1;min-height:0;flex-direction:column'; b.append(root);
+  const ICON = { img: 'fimg', video: 'fapp', audio: 'fapp', pdf: 'notes', text: 'notes', deb: 'fapp', win: 'fapp', appimage: 'fapp', other: 'notes' };
+  async function go(d) { if (!NATIVE) { root.innerHTML = '<div class="row mute" style="margin:16px">Files only works inside AVL OS.</div>'; return; }
+    const r = await call('list', d); if (!r || !r.ok) { toast((r && r.err) || 'Cannot open this folder'); return; } dir = r.dir; if (!home) home = dir; sel = null; draw(r.items); }
+  function draw(items) {
+    root.innerHTML = ''; const tool = el('div', 'tool'); const mk = (l, f) => { const x = el('button', 'pill', l); x.onclick = f; tool.append(x); return x; };
+    mk('↑ Up', () => go(dir.replace(/\/[^/]*$/, '') || '/')); mk('Home', () => go(home)); ['Downloads', 'Pictures', 'Documents', 'Videos', 'Music'].forEach(n => mk(n, () => go((home || '') + '/' + n)));
+    const path = el('span', 'mute', esc(dir || '')); path.style.cssText = 'margin-left:8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1'; tool.append(path); root.append(tool);
+    const g = el('div', 'fold'); const sorted = (items || []).slice().sort((x, y) => (y.dir ? 1 : 0) - (x.dir ? 1 : 0) || x.name.localeCompare(y.name)).filter(i => !i.name.startsWith('.'));
+    sorted.forEach(it => { const full = dir.replace(/\/$/, '') + '/' + it.name, kd = it.dir ? 'dir' : KINDOF(it.name);
+      const tile = kd === 'img' ? '<div class="tile" style="overflow:hidden;padding:0"><img loading="lazy" style="width:100%;height:100%;object-fit:cover" src="' + furl(full) + '" onerror="this.remove()"></div>' : '<div class="tile">' + ico(it.dir ? 'files' : ICON[kd]) + '</div>';
+      const f = el('button', 'fi' + (sel === it.name ? ' sel' : ''), tile + esc(it.name)); f.title = it.name + (it.dir ? '' : ' — ' + it.size + ' bytes');
+      f.onclick = () => { sel = it.name; g.querySelectorAll('.fi').forEach(x => x.classList.remove('sel')); f.classList.add('sel'); };
+      f.ondblclick = () => { if (it.dir) go(full); else window.openFile(full, it.name); };
+      f.onkeydown = e => { if (e.key === 'Enter') f.ondblclick(); }; g.append(f); });
+    if (!sorted.length) g.innerHTML = '<span class="mute">This folder is empty.</span>'; root.append(g);
+    const hint = el('div', 'mute sm', 'Double-click a file to open it — pictures, videos, PDFs, text, apps (.deb, .exe, .AppImage).'); hint.style.cssText = 'padding:6px 14px;border-top:1px solid var(--line)'; root.append(hint);
+  }
+  go(null);
+} };
 
 /* ---- go ---- */
 syncApps(); refreshPkgs();
